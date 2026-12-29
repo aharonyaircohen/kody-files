@@ -14,6 +14,8 @@ Validate the address before any target reads. Reject duplicate identity paramete
 
 After authentication, a linked repository takes precedence over local storage. Resolve it directly against GitHub: public accessible repositories need not appear in the user's affiliations. Validate an explicit ref before mounting the file workspace. Persist the successfully selected repository using the existing storage key. Invalid links/access failures leave the authentication or repository screen with a friendly English error, never silently select another repository.
 
+A resolved repository records the requested repo/ref pair that was validated. During render, file transport mounting and URL canonicalization require that pair to match the current request; an effect clearing stale state is insufficient. Unavailable history entries retain their original address and cause no file reads against the previous context.
+
 The host owns repo/ref browser history; FilesPage retains provider-neutral path navigation. Paths pushed by FilesPage pass through the host's address builder. Browser Back/Forward restores the entire repo/ref/path context and remounts the workspace to clear transient editor/search state, including when returning to the original initial path. Repository selection pushes a new root context and clears ref/path. Copying the address therefore shares the selected context.
 
 ## Read and mutation boundary

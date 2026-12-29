@@ -71,11 +71,18 @@ export function FileManagerApp({ initialPath, initialRepo, initialRef, initialLi
   const [queryClient] = useState(() => new QueryClient());
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [tokenDraft, setTokenDraft] = useState("");
-  const [target, setTarget] = useState<{ owner: string; repo: string } | null>(null);
+  const [resolvedTarget, setTarget] = useState<{
+    owner: string; repo: string; requestedRepo?: string; requestedRef?: string;
+  } | null>(null);
   const [link, setLink] = useState<WorkspaceLink>({ path: initialPath, repo: initialRepo, ref: initialRef });
   const [historyVersion, setHistoryVersion] = useState(0);
   const [linkError, setLinkError] = useState(initialLinkError);
   const [filePath, setFilePath] = useState(initialPath);
+  // Gate during render, before effects: history can request a new ref/repository
+  // while the previous resolution still exists. Never mount or canonicalize it.
+  const target = resolvedTarget && !linkError &&
+    resolvedTarget.requestedRepo === link.repo && resolvedTarget.requestedRef === link.ref
+    ? resolvedTarget : null;
 
   useEffect(() => {
     const restore = () => {
@@ -159,7 +166,9 @@ export function FileManagerApp({ initialPath, initialRepo, initialRef, initialLi
       setRepositoryState({ status: "ready", repositories });
       if (selected) localStorage.setItem(REPOSITORY_KEY, selected.fullName);
       else if (saved) localStorage.removeItem(REPOSITORY_KEY);
-      setTarget(selected ? { owner: selected.owner, repo: selected.repo } : null);
+      setTarget(selected ? {
+        owner: selected.owner, repo: selected.repo, requestedRepo: link.repo, requestedRef: link.ref,
+      } : null);
     };
     void load().catch((cause) => {
       if (cancelled) return;
@@ -229,7 +238,7 @@ export function FileManagerApp({ initialPath, initialRepo, initialRef, initialLi
     if (!selected) return;
     localStorage.setItem(REPOSITORY_KEY, selected.fullName);
     queryClient.clear();
-    setTarget({ owner: selected.owner, repo: selected.repo });
+    setTarget({ owner: selected.owner, repo: selected.repo, requestedRepo: selected.fullName });
     setLinkError("");
     setError("");
     setLink({ repo: selected.fullName, path: "" });

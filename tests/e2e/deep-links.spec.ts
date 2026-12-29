@@ -61,8 +61,8 @@ for (const width of [390, 1280]) {
       await expect(page.locator(".prose ol li")).toHaveCount(2);
       await expect(page.locator(".prose blockquote")).toContainText("שלום עולם");
       expect(await page.locator(".prose").evaluate((element) => getComputedStyle(element).textAlign)).toBe("start");
-      await expect(page.getByRole("status")).toContainText(ref);
-      await expect(page.getByRole("status")).toContainText("Read-only");
+      await expect(page.getByRole("status").filter({ hasText: "Read-only" })).toContainText(ref);
+      await expect(page.getByRole("status").filter({ hasText: "Read-only" })).toContainText("Read-only");
       await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Edit mode" })).toHaveCount(0);
       expect(requests.length).toBeGreaterThan(0);
@@ -137,12 +137,12 @@ test("repository selection clears ref/path and Back restores the linked context"
   await expect(page.locator(".prose h1")).toHaveText("שלום עולם");
   await page.getByRole("button", { name: "Repository", exact: true }).click();
   await page.getByRole("option", { name: "other", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Read-only" })).toHaveCount(0);
   await expect.poll(() => new URL(page.url()).searchParams.get("repo")).toBe("octocat/other");
   expect(new URL(page.url()).searchParams.has("ref")).toBe(false);
   expect(new URL(page.url()).searchParams.has("path")).toBe(false);
   await page.goBack();
-  await expect(page.getByRole("status")).toContainText(ref);
+  await expect(page.getByRole("status").filter({ hasText: "Read-only" })).toContainText(ref);
   await expect(page.locator(".prose h1")).toHaveText("שלום עולם");
 });
 
@@ -156,4 +156,59 @@ test("opens an accessible public repository absent from the affiliation list", a
   await expect(page.locator(".prose h1")).toHaveText("שלום עולם");
   await expect(page.getByRole("button", { name: "Repository", exact: true })).toContainText("digital-reality-source");
   expect(await page.evaluate(() => localStorage.getItem("kody-files-repository"))).toBe(repo);
+});
+
+for (const unavailableRepo of ["acme/unavailable", repo]) {
+  test(`Back preserves an unavailable target in ${unavailableRepo} without stale file reads`, async ({ page }) => {
+    const requests = await installFixture(page);
+    const unavailable = `/?${new URLSearchParams({ repo: unavailableRepo, ref: "missing-ref", path: "other.md" })}`;
+    await page.goto(unavailable);
+    await expect(page.getByRole("alert").first()).toContainText("Could not open");
+    await page.evaluate((next) => {
+      window.History.prototype.pushState.call(window.history, null, "", next);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }, href());
+    await expect(page.locator(".prose h1")).toHaveText("שלום עולם");
+    const readCount = requests.length;
+    await page.goBack();
+    await expect(page.getByRole("alert").first()).toContainText("Could not open");
+    expect(new URL(page.url()).searchParams.get("repo")).toBe(unavailableRepo);
+    expect(new URL(page.url()).searchParams.get("ref")).toBe("missing-ref");
+    expect(new URL(page.url()).searchParams.get("path")).toBe("other.md");
+    expect(requests.slice(readCount)).toEqual([]);
+    await page.goForward();
+    await expect(page.locator(".prose h1")).toHaveText("שלום עולם");
+    expect(requests.slice(readCount).every((input) => input.repo === "digital-reality-source" && input.ref === ref)).toBe(true);
+  });
+}
+
+test("cross-repository Back/Forward waits for the matching validated repo and ref", async ({ page }) => {
+  const requests = await installFixture(page);
+  await page.route("**/api/repository", async (route) => {
+    const input = route.request().postDataJSON();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    return route.fulfill({ json: { repository: {
+      owner: input.owner, repo: input.repo, fullName: `${input.owner}/${input.repo}`, private: false, defaultBranch: "main",
+    } } });
+  });
+  await page.goto(href());
+  await expect(page.locator(".prose h1")).toHaveText("שלום עולם");
+  const second = `/?${new URLSearchParams({ repo: "acme/second", ref: "another-branch", path: "second.md" })}`;
+  let readCount = requests.length;
+  await page.evaluate((next) => {
+    window.History.prototype.pushState.call(window.history, null, "", next);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, second);
+  await expect(page.locator(".prose h1")).toHaveText("Second file");
+  expect(requests.slice(readCount).every((input) => input.repo === "second" && input.ref === "another-branch")).toBe(true);
+  readCount = requests.length;
+  await page.goBack();
+  await expect(page.locator(".prose h1")).toHaveText("שלום עולם");
+  expect(new URL(page.url()).searchParams.get("repo")).toBe(repo);
+  expect(requests.slice(readCount).every((input) => input.repo === "digital-reality-source" && input.ref === ref)).toBe(true);
+  readCount = requests.length;
+  await page.goForward();
+  await expect(page.locator(".prose h1")).toHaveText("Second file");
+  expect(new URL(page.url()).searchParams.get("repo")).toBe("acme/second");
+  expect(requests.slice(readCount).every((input) => input.repo === "second" && input.ref === "another-branch")).toBe(true);
 });
