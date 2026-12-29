@@ -101,7 +101,9 @@ try {
         assert(["right", "start"].includes(metrics.align));
         assert(metrics.x >= 0 && metrics.right <= width + 1 && metrics.width > 250);
         assert.equal(metrics.overflow, false);
-        assert(metrics.headings > 0 && metrics.bold > 0);
+        // Real articles need not contain emphasis; the fixture E2E suite
+        // verifies bold/italic/list/quote semantics independently of content.
+        assert(metrics.headings > 0);
         if (metrics.listPadding) assert(parseFloat(metrics.listPadding) > 0);
         if (metrics.quoteBorder) assert(parseFloat(metrics.quoteBorder) > 0);
         assert.deepEqual(pageErrors, []);
