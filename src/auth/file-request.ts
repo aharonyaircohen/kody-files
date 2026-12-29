@@ -1,14 +1,14 @@
 import { z } from "zod";
+import { isValidRef, isValidWorkspacePath } from "@/file-manager/lib/workspace-link";
 
 export const repository = z.object({
   owner: z.string().regex(/^[A-Za-z0-9-]{1,39}$/),
-  repo: z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/),
+  repo: z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/).refine((value) => value !== "." && value !== ".."),
+  ref: z.string().refine(isValidRef).optional(),
 });
 
 export function isSafeRepoPath(value: string): boolean {
-  return !value.startsWith("/") &&
-    !value.includes("\\") &&
-    value.split("/").every((segment) => segment !== "." && segment !== "..");
+  return isValidWorkspacePath(value);
 }
 
 const path = z.string().max(2048).refine(isSafeRepoPath);
@@ -29,7 +29,7 @@ export const fileRequest = z.discriminatedUnion("op", [
   repository.extend({ op: z.literal("duplicatePath"), mutation }),
   repository.extend({ op: z.literal("search"), query: z.string().min(1).max(500) }),
   repository.extend({ op: z.literal("history"), path: filePath, limit: z.number().int().min(1).max(100) }),
-  repository.extend({ op: z.literal("readVersion"), path: filePath, version: z.string().min(1).max(100) }),
+  repository.extend({ op: z.literal("readVersion"), path: filePath, version: z.string().refine(isValidRef) }),
 ]);
 
 export type FileRequest = z.infer<typeof fileRequest>;

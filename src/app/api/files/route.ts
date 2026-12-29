@@ -1,3 +1,5 @@
+import { RefSearchLimitError } from "@/file-manager/lib/ref-search";
+import { assertRefAllowsMutation, READ_OPERATIONS } from "@/file-manager/lib/ref-policy";
 import { Octokit } from "@octokit/rest";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
@@ -30,8 +32,10 @@ export async function POST(request: NextRequest) {
     new Octokit({ auth: token }),
     input.owner,
     input.repo,
+    input.ref,
   );
   try {
+    if (!READ_OPERATIONS.has(input.op)) assertRefAllowsMutation(input.ref);
     let result: unknown;
     switch (input.op) {
       case "listDir": result = await transport.listDir(input.path); break;
@@ -49,7 +53,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const status = getHttpStatus(error);
     return NextResponse.json(
-      { error: "GitHub file operation failed" },
+      { error: error instanceof RefSearchLimitError ? error.message : status === 403 && input.ref ? "This ref is read-only. Open the default branch to edit." : "Could not open this repository, ref, or path. Check access and the link." },
       { status: status && status >= 400 && status < 600 ? status : 502 },
     );
   }

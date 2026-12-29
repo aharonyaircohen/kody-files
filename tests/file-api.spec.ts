@@ -3,9 +3,12 @@ import { NextRequest } from "next/server";
 import { POST as filesPost } from "@/app/api/files/route";
 import { POST as verifyToken } from "@/app/api/auth/token/route";
 
+import { RefSearchLimitError } from "@/file-manager/lib/ref-search";
+
+const search = vi.hoisted(() => vi.fn());
 const listDir = vi.hoisted(() => vi.fn());
 vi.mock("@/file-manager/lib/github-files-transport", () => ({
-  createGitHubFilesTransport: () => ({ listDir }),
+  createGitHubFilesTransport: () => ({ listDir, search }),
 }));
 
 const BODY = { owner: "octocat", repo: "hello-world", op: "listDir", path: "" };
@@ -40,6 +43,29 @@ describe("file API token authorization", () => {
     expect(payload).toContain("README.md");
     expect(payload).not.toContain("test-token");
     expect(listDir).toHaveBeenCalledWith("");
+  });
+
+  it.each([
+    { op: "writeFile", path: "post.md", content: "no" },
+    { op: "deleteFile", path: "post.md" },
+    { op: "createFolder", path: "folder" },
+    { op: "movePath", mutation: { sourcePath: "a.md", sourceType: "file", targetPath: "b.md" } },
+    { op: "duplicatePath", mutation: { sourcePath: "a.md", sourceType: "file", targetPath: "b.md" } },
+  ])("rejects forged ref mutations: $op", async (operation) => {
+    const response = await filesPost(request("http://localhost:3335", "test-token", {
+      owner: "octocat", repo: "hello-world", ref: "draft/post", ...operation,
+    }));
+    expect(response.status).toBe(403);
+    expect(await response.text()).toContain("read-only");
+  });
+
+  it("returns the bounded ref-search explanation without leaking upstream errors", async () => {
+    search.mockRejectedValue(new RefSearchLimitError());
+    const response = await filesPost(request("http://localhost:3335", "test-token", {
+      owner: "octocat", repo: "hello-world", ref: "draft/post", op: "search", query: "draft",
+    }));
+    expect(response.status).toBe(422);
+    expect(await response.text()).toContain("limited to 200 files");
   });
 
   it("verifies a user token with GitHub and returns only the login", async () => {

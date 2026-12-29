@@ -131,13 +131,14 @@ export function githubFileUrl(
   repo: string,
   path: string,
   pathType: RepoPathType | null,
+  ref = "HEAD",
 ): string {
   const normalized = normalizeRepoPath(path);
   const view = pathType === "dir" ? "tree" : "blob";
   const suffix = normalized
     ? `/${normalized.split("/").map(encodeURIComponent).join("/")}`
     : "";
-  return `https://github.com/${owner}/${repo}/${view}/HEAD${suffix}`;
+  return `https://github.com/${owner}/${repo}/${view}/${encodeURIComponent(ref)}${suffix}`;
 }
 
 export function buildFileHref(path: string | null | undefined): string {
