@@ -1,3 +1,4 @@
+import { assertRefAllowsMutation } from "@/file-manager/lib/ref-policy";
 import { commitGitHubTreeMutation } from "@/shared/github/github-tree-commit";
 import { DEFAULT_FILE_UPLOAD_POLICY } from "@/file-manager/lib/file-upload-policy";
 import type { FileWriteResult } from "@/file-manager/lib/transport";
@@ -31,7 +32,9 @@ export async function uploadDirectlyToGitHub(
   token: string,
   path: string,
   file: File,
+  ref?: string,
 ): Promise<FileWriteResult> {
+  assertRefAllowsMutation(ref);
   if (file.size > DEFAULT_FILE_UPLOAD_POLICY.maxBytes) {
     throw new Error("File exceeds the 30 MB upload limit");
   }

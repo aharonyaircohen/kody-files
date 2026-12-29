@@ -127,6 +127,8 @@ function treeEntryForPath(
 
 export interface FilesPageProps {
   initialPath?: string;
+  /** Hosts managing repo/ref history restore the path themselves. */
+  manageHistory?: boolean;
   title?: string;
   rootPath?: string;
   routeBase?: string;
@@ -161,6 +163,7 @@ export interface FilesPageProps {
 
 export function FilesPage({
   initialPath = "",
+  manageHistory = true,
   title = "Files",
   rootPath = "",
   routeBase = "/files",
@@ -524,6 +527,7 @@ export function FilesPage({
   ]);
 
   useEffect(() => {
+    if (!manageHistory) return;
     const handlePopState = () => {
       const routeMarker = `${routeBase}/`;
       const markerIndex = window.location.pathname.lastIndexOf(routeMarker);
@@ -545,7 +549,7 @@ export function FilesPage({
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [openRepoPath, routeBase, workspaceRoot]);
+  }, [manageHistory, openRepoPath, routeBase, workspaceRoot]);
 
   const handleViewDiff = useCallback(() => {
     setViewMode("diff");

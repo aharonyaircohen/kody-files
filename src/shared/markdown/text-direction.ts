@@ -19,6 +19,17 @@ export function resolveTextDirection(text: string): TextDirection {
   return "auto";
 }
 
+/** Markdown syntax and raw HTML tag names must not determine prose direction. */
+export function resolveMarkdownDirection(markdown: string): TextDirection {
+  const prose = markdown
+    .replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "")
+    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, "")
+    .replace(/<!--[^]*?-->|<[^>]*>/g, "")
+    .replace(/!?(?:\[([^\]]*)\])\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, "");
+  return resolveTextDirection(prose);
+}
+
 export function textDirectionProps(text: string): {
   dir: TextDirection;
   style: typeof textIsolationStyle;

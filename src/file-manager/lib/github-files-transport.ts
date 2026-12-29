@@ -1,3 +1,5 @@
+import { applyRefPolicy } from "./ref-policy";
+import { searchRef } from "./ref-search";
 import type { Octokit } from "@octokit/rest";
 
 import { githubFileUrl } from "./file-paths";
@@ -21,11 +23,12 @@ export function createGitHubFilesTransport(
   octokit: Octokit,
   owner: string,
   repo: string,
+  ref?: string,
 ): FilesTransport {
-  return {
-    cacheKey: `github:${owner}/${repo}`,
-    listDir: (path) => listDir(octokit, owner, repo, path),
-    readFile: (path) => readFile(octokit, owner, repo, path),
+  return applyRefPolicy({
+    cacheKey: `github:${owner}/${repo}${ref ? `@${ref}` : ""}`,
+    listDir: (path) => listDir(octokit, owner, repo, path, ref),
+    readFile: (path) => readFile(octokit, owner, repo, path, ref),
     async writeFile(path, content, options) {
       const expectedVersion =
         options?.expectedVersion === undefined
@@ -88,11 +91,11 @@ export function createGitHubFilesTransport(
         targetPath,
       );
     },
-    externalUrl: (path, type) => githubFileUrl(owner, repo, path, type),
-    search: (query) => searchCode(octokit, owner, repo, query),
+    externalUrl: (path, type) => githubFileUrl(owner, repo, path, type, ref),
+    search: (query) => ref ? searchRef(octokit, owner, repo, ref, query) : searchCode(octokit, owner, repo, query),
     history: (path, limit = 20) =>
-      commitsForPath(octokit, owner, repo, path, limit),
+      commitsForPath(octokit, owner, repo, path, limit, ref),
     readVersion: (path, version) =>
       getFileAtRef(octokit, owner, repo, path, version),
-  };
+  }, ref);
 }

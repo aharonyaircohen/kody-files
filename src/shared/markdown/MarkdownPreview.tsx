@@ -11,6 +11,7 @@ import React, { useEffect, useId, useMemo, useState } from "react";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { resolveMarkdownDirection, rtlAwareMarkdownClassName } from "./text-direction";
 import {
   AlertCircle,
   AlertTriangle,
@@ -314,7 +315,7 @@ function RichBlockquote({ children }: { children?: React.ReactNode }) {
 
   if (!calloutKind) {
     return (
-      <blockquote className="border-l-2 border-emerald-500/70 pl-4 text-muted-foreground">
+      <blockquote className="border-s-2 border-emerald-500/70 ps-4 text-muted-foreground">
         {children}
       </blockquote>
     );
@@ -414,10 +415,11 @@ export function MarkdownPreview({
   );
   return (
     <div
-      dir={dir}
+      dir={!dir || dir === "auto" ? resolveMarkdownDirection(content) : dir}
       style={style}
       className={cn(
-        "prose prose-base max-w-none dark:prose-invert",
+        "prose prose-base max-w-none text-start dark:prose-invert",
+        rtlAwareMarkdownClassName,
         "prose-h1:text-heading-xl prose-h2:text-heading-lg prose-h3:text-heading-md prose-h4:text-heading-sm",
         "prose-headings:text-foreground",
         "prose-p:leading-relaxed",

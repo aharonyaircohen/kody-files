@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { LogOut, SunMoon } from "lucide-react";
+import { GitBranch, LogOut, SunMoon } from "lucide-react";
 import { FilesPage } from "@/file-manager";
 import { createServerFilesTransport } from "./server-files-transport";
 import { Button } from "@/shared/ui/button";
@@ -24,6 +24,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
+
+import { buildWorkspaceLink, parseWorkspaceLink, type WorkspaceLink } from "@/file-manager/lib/workspace-link";
 
 type AuthState =
   | { status: "loading" }
@@ -63,12 +65,34 @@ async function listRepositories(token: string): Promise<RepositoryChoice[]> {
   return payload.repositories;
 }
 
-export function FileManagerApp({ initialPath }: { initialPath: string }) {
+export function FileManagerApp({ initialPath, initialRepo, initialRef, initialLinkError = "" }: {
+  initialPath: string; initialRepo?: string; initialRef?: string; initialLinkError?: string;
+}) {
   const [queryClient] = useState(() => new QueryClient());
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [tokenDraft, setTokenDraft] = useState("");
   const [target, setTarget] = useState<{ owner: string; repo: string } | null>(null);
+  const [link, setLink] = useState<WorkspaceLink>({ path: initialPath, repo: initialRepo, ref: initialRef });
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const [linkError, setLinkError] = useState(initialLinkError);
   const [filePath, setFilePath] = useState(initialPath);
+
+  useEffect(() => {
+    const restore = () => {
+      try {
+        const next = parseWorkspaceLink(new URLSearchParams(window.location.search));
+        setLinkError("");
+        setLink(next);
+        setFilePath(next.path);
+        setHistoryVersion((version) => version + 1);
+      } catch (cause) {
+        setLinkError(cause instanceof Error ? cause.message : "Invalid file link.");
+        setTarget(null);
+      }
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
   const [repositoryState, setRepositoryState] = useState<RepositoryState>({ status: "loading" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -108,27 +132,56 @@ export function FileManagerApp({ initialPath }: { initialPath: string }) {
     if (auth.status !== "signed-in") return;
     let cancelled = false;
     setRepositoryState({ status: "loading" });
-    listRepositories(auth.token)
-      .then((repositories) => {
-        if (cancelled) return;
-        setRepositoryState({ status: "ready", repositories });
-        const saved = migrateStoredValue(localStorage, REPOSITORY_KEY, LEGACY_REPOSITORY_KEY);
-        const selected = repositories.find((repository) => repository.fullName === saved);
-        if (saved && !selected) localStorage.removeItem(REPOSITORY_KEY);
-        setTarget(selected ? { owner: selected.owner, repo: selected.repo } : null);
-      })
-      .catch(() => {
-        if (!cancelled) setRepositoryState({ status: "error" });
-      });
+    setTarget(null);
+    setError("");
+    if (linkError) return;
+    const load = async () => {
+      // A linked repo is resolved directly; it need not appear in the user's affiliations.
+      let repositories: RepositoryChoice[] = [];
+      try { repositories = await listRepositories(auth.token); }
+      catch { if (!link.repo) throw new Error("Could not load repositories."); }
+      const saved = migrateStoredValue(localStorage, REPOSITORY_KEY, LEGACY_REPOSITORY_KEY);
+      let selected = repositories.find((repository) => repository.fullName.toLowerCase() === (link.repo ?? saved)?.toLowerCase());
+      if (link.repo || (link.ref && selected)) {
+        const fullName = link.repo ?? selected!.fullName;
+        const [owner, repo] = fullName.split("/");
+        const response = await fetch("/api/repository", {
+          method: "POST", cache: "no-store",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.token}` },
+          body: JSON.stringify({ owner, repo, ref: link.ref }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error("Could not open this repository or ref. Check the link and token access.");
+        selected = payload.repository as RepositoryChoice;
+        if (!repositories.some((item) => item.fullName.toLowerCase() === selected!.fullName.toLowerCase())) repositories.push(selected);
+      }
+      if (cancelled) return;
+      setRepositoryState({ status: "ready", repositories });
+      if (selected) localStorage.setItem(REPOSITORY_KEY, selected.fullName);
+      else if (saved) localStorage.removeItem(REPOSITORY_KEY);
+      setTarget(selected ? { owner: selected.owner, repo: selected.repo } : null);
+    };
+    void load().catch((cause) => {
+      if (cancelled) return;
+      setRepositoryState({ status: "error" });
+      setError(cause instanceof Error ? cause.message : "Could not open repository.");
+    });
     return () => { cancelled = true; };
-  }, [auth]);
+  }, [auth, link.repo, link.ref, linkError]);
 
   const transport = useMemo(
     () => target && auth.status === "signed-in"
-      ? createServerFilesTransport(target.owner, target.repo, auth.token)
+      ? createServerFilesTransport(target.owner, target.repo, auth.token, link.ref)
       : null,
-    [target, auth],
+    [target, auth, link.ref],
   );
+
+  useEffect(() => {
+    if (!target || linkError) return;
+    const current = parseWorkspaceLink(new URLSearchParams(window.location.search));
+    const href = buildWorkspaceLink({ repo: `${target.owner}/${target.repo}`, ref: link.ref, path: current.path });
+    window.History.prototype.replaceState.call(window.history, null, "", href);
+  }, [target, link.ref, linkError]);
 
   async function signIn(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -177,9 +230,18 @@ export function FileManagerApp({ initialPath }: { initialPath: string }) {
     localStorage.setItem(REPOSITORY_KEY, selected.fullName);
     queryClient.clear();
     setTarget({ owner: selected.owner, repo: selected.repo });
+    setLinkError("");
+    setError("");
+    setLink({ repo: selected.fullName, path: "" });
     setFilePath("");
-    window.History.prototype.replaceState.call(window.history, null, "", "/");
+    window.History.prototype.pushState.call(window.history, null, "", buildWorkspaceLink({ repo: selected.fullName, path: "" }));
   }
+
+  const resolveHref = useCallback((href: string) => buildWorkspaceLink({
+    repo: target ? `${target.owner}/${target.repo}` : link.repo,
+    ref: link.ref,
+    path: new URL(href, "http://localhost").searchParams.get("path") ?? "",
+  }), [target, link.repo, link.ref]);
 
   const choices = repositoryState.status === "ready" ? repositoryState.repositories : [];
   const currentRepository = target ? `${target.owner}/${target.repo}` : "";
@@ -228,7 +290,7 @@ export function FileManagerApp({ initialPath }: { initialPath: string }) {
           <h1 className="text-3xl font-semibold">Kody Files</h1>
           {settingsMenu()}
         </div>
-        {error ? <p role="alert" className="mt-4 text-destructive">{error}</p> : null}
+        {error || linkError ? <p role="alert" className="mt-4 text-destructive">{error || linkError}</p> : null}
         <p className="mt-3 text-muted-foreground">Enter a GitHub personal access token to browse and edit repositories it can access.</p>
         <form className="mt-8 grid gap-4" onSubmit={signIn}>
           <label className="grid gap-1.5 text-sm font-medium">
@@ -262,7 +324,7 @@ export function FileManagerApp({ initialPath }: { initialPath: string }) {
           </div>
         </div>
         <p className="mt-2 text-muted-foreground">Signed in as {auth.login}. Choose a repository to open.</p>
-        {error ? <p role="alert" className="mt-4 text-destructive">{error}</p> : null}
+        {error || linkError ? <p role="alert" className="mt-4 text-destructive">{error || linkError}</p> : null}
         <div className="mt-8 grid gap-1.5 text-sm font-medium">
           <span>Repository</span>
           {repositoryPicker(false)}
@@ -276,15 +338,23 @@ export function FileManagerApp({ initialPath }: { initialPath: string }) {
 
   return (
     <div className="flex h-screen flex-col">
+      {link.ref ? <div role="status" className="flex min-w-0 items-center gap-2 border-b border-border bg-muted px-4 py-1.5 text-xs text-muted-foreground">
+        <GitBranch className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 truncate font-mono" title={link.ref}>Ref: {link.ref}</span>
+        <span className="shrink-0 rounded border border-border px-1.5 py-0.5">Read-only</span>
+      </div> : null}
       {error ? <p role="alert" className="px-5 py-2 text-destructive">{error}</p> : null}
       <QueryClientProvider client={queryClient}>
         <div className="min-h-0 flex-1">
           <FilesPage
-            key={`${target.owner}/${target.repo}`}
+            key={`${target.owner}/${target.repo}@${link.ref ?? "default"}:${historyVersion}`}
             initialPath={filePath}
             title="Files"
             subtitle=""
             routeBase="/"
+            defaultFileMode="view"
+            manageHistory={false}
+            resolveHref={resolveHref}
             transport={transport}
             headerActions={() => (
               <div className="flex min-w-0 items-center gap-1">

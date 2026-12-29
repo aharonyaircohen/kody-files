@@ -8,6 +8,10 @@ test("accepts a persistent token, browses files, and forgets it", async ({ page,
     expect(route.request().headers().authorization).toBe("Bearer test-token");
     return route.fulfill({ json: { login: "octocat" } });
   });
+  await page.route("**/api/repository", (route) => {
+    const { owner, repo } = route.request().postDataJSON();
+    return route.fulfill({ json: { repository: { owner, repo, fullName: `${owner}/${repo}`, private: false, defaultBranch: "main" } } });
+  });
   await page.route("**/api/repos", (route) => {
     expect(route.request().headers().authorization).toBe("Bearer test-token");
     return route.fulfill({ json: { repositories: [
@@ -56,7 +60,7 @@ test("accepts a persistent token, browses files, and forgets it", async ({ page,
   await expect(page.getByRole("option", { name: "hello-world" })).toBeVisible();
   await expect(page.getByRole("option", { name: "second" })).toHaveCount(0);
   await page.getByRole("searchbox", { name: "Search repositories" }).press("Enter");
-  await expect(page).toHaveURL("http://localhost:3335/");
+  await expect(page).toHaveURL("http://localhost:3335/?repo=octocat%2Fhello-world");
   await expect(page.getByRole("banner")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Files", exact: true })).toBeVisible();
   await expect(page.getByText("Kody Files", { exact: true })).toHaveCount(0);
@@ -89,7 +93,7 @@ test("accepts a persistent token, browses files, and forgets it", async ({ page,
   await expect(page.getByRole("banner").getByLabel("Repository")).toBeVisible();
   await expect(page.getByRole("button", { name: "Appearance" })).toBeVisible();
   await page.getByText("README.md").first().click();
-  await expect(page).toHaveURL("http://localhost:3335/?path=README.md");
+  await expect(page).toHaveURL("http://localhost:3335/?repo=octocat%2Fhello-world&path=README.md");
   await expect(page.getByRole("button", { name: "Show file panel" })).toBeVisible();
   const previewWidth = await page.getByRole("button", { name: "Show file panel" }).evaluate((element) => element.closest(".flex-1")?.getBoundingClientRect().width ?? 0);
   expect(previewWidth).toBeGreaterThan(300);
@@ -98,21 +102,21 @@ test("accepts a persistent token, browses files, and forgets it", async ({ page,
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByText("README.md").first()).toBeVisible();
   await page.getByText("README.md").first().click();
-  await expect(page).toHaveURL("http://localhost:3335/?path=README.md");
+  await expect(page).toHaveURL("http://localhost:3335/?repo=octocat%2Fhello-world&path=README.md");
   await page.getByRole("button", { name: "View mode" }).click();
   await expect(page.locator(".prose h1")).toHaveText("Hello");
   await expect(page.locator(".prose strong")).toHaveText("formatted");
   const headingSize = await page.locator(".prose h1").evaluate((element) => getComputedStyle(element).fontSize);
   expect(Number.parseFloat(headingSize)).toBeGreaterThan(16);
   await page.goBack();
-  await expect(page).toHaveURL("http://localhost:3335/");
+  await expect(page).toHaveURL("http://localhost:3335/?repo=octocat%2Fhello-world");
   await expect(page.locator(".prose h1")).toHaveCount(0);
   await page.getByRole("button", { name: "Repository" }).click();
   await expect(page.getByRole("group", { name: "octocat repositories" })).toBeVisible();
   await expect(page.getByRole("option", { name: "hello-world" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("searchbox", { name: "Search repositories" }).fill("second");
   await page.getByRole("option", { name: "second" }).click();
-  await expect(page).toHaveURL("http://localhost:3335/");
+  await expect(page).toHaveURL("http://localhost:3335/?repo=octocat%2Fsecond");
   await expect(page.getByText("SECOND.md").first()).toBeVisible();
   await expect(page.getByText("README.md")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("kody-files-repository"))).toBe("octocat/second");

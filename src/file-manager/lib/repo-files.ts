@@ -156,9 +156,10 @@ export async function listDir(
   owner: string,
   repo: string,
   path: string,
+  ref?: string,
 ): Promise<FileEntry[]> {
   try {
-    const res = await octokit.rest.repos.getContent({ owner, repo, path });
+    const res = await octokit.rest.repos.getContent({ owner, repo, path, ...(ref ? { ref } : {}) });
     const data = res.data;
 
     if (Array.isArray(data)) {
@@ -418,12 +419,14 @@ export async function commitsForPath(
   repo: string,
   path: string,
   perPage = 20,
+  ref?: string,
 ): Promise<CommitInfo[]> {
   const res = await octokit.rest.repos.listCommits({
     owner,
     repo,
     path,
     per_page: perPage,
+    ...(ref ? { sha: ref } : {}),
   });
 
   return res.data.map((c) => ({
