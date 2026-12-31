@@ -39,4 +39,4 @@ jobs:
           done
           cat /tmp/kody-files-next.log
           exit 1
-      - run: pnpm exec playwright test tests/e2e/files.spec.ts tests/e2e/deep-links.spec.ts
+      - run: pnpm exec playwright test tests/e2e/files.spec.ts tests/e2e/deep-links.spec.ts tests/e2e/lfs.spec.ts

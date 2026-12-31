@@ -41,7 +41,7 @@ The header's **Forget token** button removes the saved token and selected reposi
 
 Repository listing and ordinary file operations pass the token through same-origin API routes to GitHub. Uploads create a Git blob and commit it through GitHub's Git Database API directly from the browser, avoiding Vercel's function request-body limit. The server does not have a GitHub token configured. [Architecture and request flow](docs/architecture.md).
 
-**Upload limit:** 30 MB (30,000,000 bytes) per file. This size passed an end-to-end upload through the mounted browser app; 40 MB failed with GitHub HTTP 401, and 50–80 MB failed with HTTP 422. GitHub's [Git Blobs API](https://docs.github.com/en/rest/git/blobs) documents a 100 MB blob limit, but its browser API request path did not accept those larger base64 payloads in live tests. Kody Files does not use Git LFS. For larger files, use a local Git clone and push, with Git LFS where appropriate.
+**Upload limit:** 30 MB (30,000,000 bytes) per file. This size passed an end-to-end upload through the mounted browser app; 40 MB failed with GitHub HTTP 401, and 50–80 MB failed with HTTP 422. GitHub's [Git Blobs API](https://docs.github.com/en/rest/git/blobs) documents a 100 MB blob limit, but its browser API request path did not accept those larger base64 payloads in live tests. Kody Files can read Git LFS files, but uploads do not create LFS objects. For larger files, use a local Git clone and push, with Git LFS where appropriate.
 
 ## Develop and deploy
 
@@ -56,3 +56,25 @@ The UI follows Kody Chat's color palette and Markdown formatting. Existing brows
 ## License
 
 Kody Files is [MIT licensed](LICENSE). The file manager was adapted from the MIT-licensed Kody Dashboard; its original copyright is retained in the license. See [third-party notices](THIRD_PARTY_NOTICES.md) for the bundled libarchive preview files and dependency audit command.
+
+## Git LFS reads
+
+LFS pointers are detected after the authenticated Contents/blob read. Native image,
+PDF, audio and video previews use GitHub's short-lived media URL, including its
+content type and HTTP Range support, directly. Reopen/refresh the file if the URL
+expires. Other LFS formats can be downloaded but are not edited or decoded as text.
+Download fetches the real bytes directly from GitHub into a browser Blob to retain
+the filename; very large downloads depend on available browser memory. Use a local
+`git lfs pull --include=...` for files too large for the browser.
+
+Only metadata crosses Vercel for LFS reads: the **4.5 MB buffered function response
+limit** does not cap these media transfers. There is no additional app LFS size cap;
+GitHub's per-file LFS plan limit (currently 2–5 GB) and browser/format limits apply.
+Ordinary non-LFS base64 reads retain their existing Vercel response limit. Playback,
+seeking, previews and downloads consume the repository owner's **Git LFS bandwidth**;
+repeated reads may incur cost or fail when the account quota is exhausted. No LFS
+upload/write support is added.
+
+The URL is a temporary bearer capability for the file, not the user's GitHub PAT.
+It is returned only after the existing authenticated repo/ref/path read and is not
+stored by the app. Do not copy it into logs or reports. The API response is no-store.
