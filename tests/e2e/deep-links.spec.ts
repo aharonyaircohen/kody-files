@@ -169,6 +169,9 @@ for (const unavailableRepo of ["acme/unavailable", repo]) {
       window.dispatchEvent(new PopStateEvent("popstate"));
     }, href());
     await expect(page.locator(".prose h1")).toHaveText("שלום עולם");
+    // The preview can render before the tree finishes loading its parent.
+    // Drain those valid reads before measuring reads caused by navigation.
+    await page.waitForLoadState("networkidle");
     const readCount = requests.length;
     await page.goBack();
     await expect(page.getByRole("alert").first()).toContainText("Could not open");
@@ -194,6 +197,7 @@ test("cross-repository Back/Forward waits for the matching validated repo and re
   await page.goto(href());
   await expect(page.locator(".prose h1")).toHaveText("שלום עולם");
   const second = `/?${new URLSearchParams({ repo: "acme/second", ref: "another-branch", path: "second.md" })}`;
+  await page.waitForLoadState("networkidle");
   let readCount = requests.length;
   await page.evaluate((next) => {
     window.History.prototype.pushState.call(window.history, null, "", next);
@@ -201,11 +205,13 @@ test("cross-repository Back/Forward waits for the matching validated repo and re
   }, second);
   await expect(page.locator(".prose h1")).toHaveText("Second file");
   expect(requests.slice(readCount).every((input) => input.repo === "second" && input.ref === "another-branch")).toBe(true);
+  await page.waitForLoadState("networkidle");
   readCount = requests.length;
   await page.goBack();
   await expect(page.locator(".prose h1")).toHaveText("שלום עולם");
   expect(new URL(page.url()).searchParams.get("repo")).toBe(repo);
   expect(requests.slice(readCount).every((input) => input.repo === "digital-reality-source" && input.ref === ref)).toBe(true);
+  await page.waitForLoadState("networkidle");
   readCount = requests.length;
   await page.goForward();
   await expect(page.locator(".prose h1")).toHaveText("Second file");
