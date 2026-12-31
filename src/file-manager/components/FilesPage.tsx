@@ -992,10 +992,17 @@ export function FilesPage({
       try {
         const file = await activeTransport.readFile(path);
         if (!file) throw new Error("File not found");
-        const bytes = base64ToBytes(file.base64Content);
-        const url = URL.createObjectURL(
-          new Blob([Uint8Array.from(bytes).buffer]),
-        );
+        // Cross-origin anchors ignore `download`; GitHub media permits CORS,
+        // so fetch in the browser to preserve the filename without a Vercel proxy.
+        let blob: Blob;
+        if (file.mediaUrl) {
+          const response = await fetch(file.mediaUrl, { credentials: "omit", referrerPolicy: "no-referrer" });
+          if (!response.ok) throw new Error("Failed to download file");
+          blob = await response.blob();
+        } else {
+          blob = new Blob([Uint8Array.from(base64ToBytes(file.base64Content)).buffer]);
+        }
+        const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
         a.download = path.split("/").pop() ?? "download";

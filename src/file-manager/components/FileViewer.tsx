@@ -93,6 +93,7 @@ export function FileViewer({
   const [showSource, setShowSource] = useState(false);
   const [isBinary, setIsBinary] = useState(false);
   const [base64Content, setBase64Content] = useState("");
+  const [mediaUrl, setMediaUrl] = useState<string | null>(null);
   const [fileSize, setFileSize] = useState(0);
   const requestGuard = useMemo(() => createLatestRequestGuard(), []);
   const transport = useFilesTransport();
@@ -104,6 +105,7 @@ export function FileViewer({
     setError(null);
     setContent(null);
     setBase64Content("");
+    setMediaUrl(null);
     setIsBinary(false);
     setFileSize(0);
     try {
@@ -115,6 +117,7 @@ export function FileViewer({
       }
       setIsBinary(file.isBinary);
       setBase64Content(file.base64Content);
+      setMediaUrl(file.mediaUrl ?? null);
       setFileSize(file.size);
       setContent(file.content);
     } catch (err) {
@@ -144,7 +147,8 @@ export function FileViewer({
   const isMarkdown = path.endsWith(".md") || path.endsWith(".mdx");
   const preview = filePreview(path);
   const advancedPreview = advancedFilePreview(path);
-  const previewUrl = useFilePreviewUrl(preview, base64Content);
+  const localPreviewUrl = useFilePreviewUrl(preview, base64Content);
+  const previewUrl = mediaUrl ?? localPreviewUrl;
 
   return (
     <div className="flex h-full flex-col bg-background text-foreground">

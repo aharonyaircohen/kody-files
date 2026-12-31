@@ -7,6 +7,7 @@
  *   uploadFile, searchCode, and commitsForPath — all using the user's
  *   token so permissions match their GitHub access.
  */
+import { parseLfsPointer, lfsMediaUrl } from "./git-lfs";
 import type { Octokit } from "@octokit/rest";
 import { writeGitHubFileWithRetry } from "@/shared/github/github-contents-write";
 import {
@@ -124,6 +125,8 @@ export interface FileContent {
   size: number;
   content: string;
   base64Content: string;
+  /** Short-lived GitHub media capability; never a personal access token. */
+  mediaUrl?: string;
   isBinary: boolean;
   encoding: "base64" | "utf-8";
   lastCommit?: {
@@ -218,6 +221,22 @@ export async function readFile(
       data,
     );
     const bytes = base64ToBytes(base64Content);
+    const pointer = parseLfsPointer(bytes);
+    if (pointer) {
+      return {
+        path: data.path ?? path,
+        sha: data.sha ?? "",
+        size: pointer.size,
+        content: "",
+        base64Content: "",
+        isBinary: true,
+        encoding: "base64",
+        // Contents authenticates repo/ref/path access and supplies a temporary
+        // media URL. The browser streams bytes and Range requests from GitHub,
+        // avoiding Vercel's buffered response limit and server-side copies.
+        mediaUrl: lfsMediaUrl(data.download_url),
+      };
+    }
     const isBinary = isBinaryBytes(bytes);
     const content = isBinary
       ? ""
